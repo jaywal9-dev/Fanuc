@@ -1,0 +1,19 @@
+# Xcode user data
+xcuserdata/
+*.xcuserdatad
+
+# Build output
+build/
+DerivedData/
+
+# Dependencies
+Pods/
+.swiftpm/
+
+# OS files
+.DS_Store
+*.swp
+*~
+
+# Archives
+*.xcarchive

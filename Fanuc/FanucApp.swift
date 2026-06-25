@@ -1,21 +1,25 @@
-//
-//  FanucApp.swift
-//  Fanuc
-//
-//  Created by Jason Waldner on 4/1/26.
-//
-
 import SwiftUI
-import CoreData
+import SwiftData
 
 @main
 struct FanucApp: App {
-    let persistenceController = PersistenceController.shared
+    @AppStorage("appearanceMode") private var appearanceMode: String = AppearanceMode.system.rawValue
+    @AppStorage("hasAcceptedDisclaimer") private var hasAcceptedDisclaimer = false
+
+    private var colorScheme: ColorScheme? {
+        AppearanceMode(rawValue: appearanceMode)?.colorScheme
+    }
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
-                .environment(\.managedObjectContext, persistenceController.container.viewContext)
+            if hasAcceptedDisclaimer {
+                AppTabView()
+                    .preferredColorScheme(colorScheme)
+            } else {
+                DisclaimerAcceptanceView()
+                    .preferredColorScheme(colorScheme)
+            }
         }
+        .modelContainer(for: [UserProgress.self, QuizResult.self, SavedProgram.self])
     }
 }
