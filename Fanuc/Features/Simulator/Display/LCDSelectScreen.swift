@@ -60,7 +60,7 @@ struct LCDSelectScreen: View {
 
             Spacer()
 
-            Text("ENTER to open, arrows to navigate")
+            Text("ENTER:Edit  F3:Run  F4:Delete")
                 .font(.system(.caption2, design: .monospaced))
                 .foregroundStyle(.white.opacity(0.3))
         }

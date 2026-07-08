@@ -10,6 +10,7 @@ struct LevelBadge: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
             .background(level.color, in: Capsule())
+            .accessibilityLabel("\(level.displayName) level")
     }
 }
 

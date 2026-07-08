@@ -2,19 +2,32 @@ import SwiftUI
 
 struct ProgrammingGuideDetailView: View {
     let guide: ProgrammingGuide
+    var scrollToStepID: String? = nil
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                header
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    header
 
-                disclaimerBanner
+                    disclaimerBanner
 
-                ForEach(guide.steps) { step in
-                    stepView(step)
+                    ForEach(guide.steps) { step in
+                        stepView(step)
+                            .id(step.id)
+                    }
+                }
+                .padding()
+            }
+            .onAppear {
+                if let stepID = scrollToStepID {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        withAnimation {
+                            proxy.scrollTo(stepID, anchor: .top)
+                        }
+                    }
                 }
             }
-            .padding()
         }
         .navigationTitle(guide.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -74,7 +87,7 @@ struct ProgrammingGuideDetailView: View {
                     .padding(.top, 4)
             }
 
-            Text(step.body)
+            markdownText(step.body)
                 .font(.body)
 
             if let code = step.codeExample {
@@ -107,12 +120,19 @@ struct ProgrammingGuideDetailView: View {
             Image(systemName: icon)
                 .foregroundStyle(color)
                 .font(.subheadline)
-            Text(text)
+            markdownText(text)
                 .font(.caption)
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(color.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func markdownText(_ string: String) -> Text {
+        if let attributed = try? AttributedString(markdown: string, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) {
+            return Text(attributed)
+        }
+        return Text(string)
     }
 }
 

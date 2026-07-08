@@ -15,7 +15,7 @@ struct LessonSectionView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 8))
             }
 
-            Text(section.bodyText)
+            markdownText(section.bodyText)
                 .font(.body)
                 .lineSpacing(4)
 
@@ -31,7 +31,7 @@ struct LessonSectionView: View {
                                 .foregroundStyle(.fanucYellow)
                                 .font(.caption)
                                 .padding(.top, 3)
-                            Text(point)
+                            markdownText(point)
                                 .font(.subheadline)
                         }
                     }
@@ -44,7 +44,7 @@ struct LessonSectionView: View {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: "lightbulb.fill")
                         .foregroundStyle(.orange)
-                    Text(tip)
+                    markdownText(tip)
                         .font(.subheadline)
                         .italic()
                 }
@@ -52,6 +52,13 @@ struct LessonSectionView: View {
                 .background(.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
             }
         }
+    }
+
+    private func markdownText(_ string: String) -> Text {
+        if let attributed = try? AttributedString(markdown: string, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) {
+            return Text(attributed)
+        }
+        return Text(string)
     }
 }
 

@@ -44,6 +44,7 @@ struct LessonDetailView: View {
                     // Progress indicator
                     ProgressView(value: Double(currentSectionIndex + 1), total: Double(lesson.sections.count))
                         .tint(.fanucYellow)
+                        .accessibilityLabel("Lesson progress: section \(currentSectionIndex + 1) of \(lesson.sections.count)")
 
                     // Sections
                     ForEach(Array(lesson.sections.enumerated()), id: \.element.id) { index, section in

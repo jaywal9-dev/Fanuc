@@ -176,36 +176,40 @@ private final class RobotSceneCoordinator {
     }
 
     private func setupLighting() {
+        let ambientLight = SCNLight()
+        ambientLight.type = .ambient
+        ambientLight.intensity = 500
+        ambientLight.color = UIColor(white: 0.95, alpha: 1)
         let ambient = SCNNode()
-        ambient.light = SCNLight()
-        ambient.light!.type = .ambient
-        ambient.light!.intensity = 500
-        ambient.light!.color = UIColor(white: 0.95, alpha: 1)
+        ambient.light = ambientLight
         scene.rootNode.addChildNode(ambient)
 
+        let keyLight = SCNLight()
+        keyLight.type = .directional
+        keyLight.intensity = 1000
+        keyLight.castsShadow = true
+        keyLight.shadowRadius = 4
+        keyLight.shadowSampleCount = 8
+        keyLight.shadowColor = UIColor(white: 0, alpha: 0.5)
         let key = SCNNode()
-        key.light = SCNLight()
-        key.light!.type = .directional
-        key.light!.intensity = 1000
-        key.light!.castsShadow = true
-        key.light!.shadowRadius = 4
-        key.light!.shadowSampleCount = 8
-        key.light!.shadowColor = UIColor(white: 0, alpha: 0.5)
+        key.light = keyLight
         key.eulerAngles = SCNVector3(-Float.pi / 3.0, Float.pi / 4, 0)
         scene.rootNode.addChildNode(key)
 
+        let fillLight = SCNLight()
+        fillLight.type = .directional
+        fillLight.intensity = 400
+        fillLight.color = UIColor(red: 0.92, green: 0.94, blue: 1.0, alpha: 1)
         let fill = SCNNode()
-        fill.light = SCNLight()
-        fill.light!.type = .directional
-        fill.light!.intensity = 400
-        fill.light!.color = UIColor(red: 0.92, green: 0.94, blue: 1.0, alpha: 1)
+        fill.light = fillLight
         fill.eulerAngles = SCNVector3(-Float.pi / 5, -Float.pi / 3, 0)
         scene.rootNode.addChildNode(fill)
 
+        let rimLight = SCNLight()
+        rimLight.type = .directional
+        rimLight.intensity = 300
         let rim = SCNNode()
-        rim.light = SCNLight()
-        rim.light!.type = .directional
-        rim.light!.intensity = 300
+        rim.light = rimLight
         rim.eulerAngles = SCNVector3(-Float.pi / 6, Float.pi + Float.pi / 5, 0)
         scene.rootNode.addChildNode(rim)
     }
@@ -699,28 +703,45 @@ private final class RobotSceneCoordinator {
     // MARK: - Weld Effect
 
     private func setupWeldEffect() {
-        weldLight = SCNNode()
-        weldLight.light = SCNLight()
-        weldLight.light!.type = .omni
-        weldLight.light!.intensity = 2500
-        weldLight.light!.color = UIColor(red: 1.0, green: 0.75, blue: 0.3, alpha: 1)
-        weldLight.light!.attenuationStartDistance = 0
-        weldLight.light!.attenuationEndDistance = 0.5
-        weldLight.position = SCNVector3(0.065, 0.18, 0)
-        weldLight.isHidden = true
-        j6Pivot.addChildNode(weldLight)
+        guard let tipNode = j6Pivot.childNode(withName: "torchTip", recursively: true) else { return }
 
-        let glowGeo = SCNSphere(radius: 0.012)
-        let glowMat = SCNMaterial()
-        glowMat.diffuse.contents = UIColor.white
-        glowMat.emission.contents = UIColor(red: 1.0, green: 0.85, blue: 0.4, alpha: 1)
-        glowMat.emission.intensity = 2.5
-        glowMat.transparency = 0.85
-        glowGeo.materials = [glowMat]
-        weldGlow = SCNNode(geometry: glowGeo)
-        weldGlow.position = SCNVector3(0.065, 0.18, 0)
+        // Small bright arc point at the very end of the contact tip
+        let arcGeo = SCNSphere(radius: 0.005)
+        let arcMat = SCNMaterial()
+        arcMat.diffuse.contents = UIColor.white
+        arcMat.emission.contents = UIColor(red: 1.0, green: 0.92, blue: 0.6, alpha: 1)
+        arcMat.emission.intensity = 3.0
+        arcMat.transparency = 0.8
+        arcGeo.materials = [arcMat]
+        weldGlow = SCNNode(geometry: arcGeo)
+        weldGlow.position = SCNVector3(0, 0.009, 0)
         weldGlow.isHidden = true
-        j6Pivot.addChildNode(weldGlow)
+        tipNode.addChildNode(weldGlow)
+
+        // Small cone to simulate the arc flare spreading from tip
+        let flareGeo = SCNCone(topRadius: 0.001, bottomRadius: 0.008, height: 0.012)
+        let flareMat = SCNMaterial()
+        flareMat.diffuse.contents = UIColor(red: 1.0, green: 0.7, blue: 0.2, alpha: 1)
+        flareMat.emission.contents = UIColor(red: 1.0, green: 0.6, blue: 0.1, alpha: 1)
+        flareMat.emission.intensity = 2.0
+        flareMat.transparency = 0.6
+        flareGeo.materials = [flareMat]
+        let flareNode = SCNNode(geometry: flareGeo)
+        flareNode.position = SCNVector3(0, 0.015, 0)
+        weldGlow.addChildNode(flareNode)
+
+        // Point light at the arc — moderate intensity so it doesn't wash out the torch
+        let weldLightSource = SCNLight()
+        weldLightSource.type = .omni
+        weldLightSource.intensity = 1200
+        weldLightSource.color = UIColor(red: 1.0, green: 0.8, blue: 0.4, alpha: 1)
+        weldLightSource.attenuationStartDistance = 0
+        weldLightSource.attenuationEndDistance = 0.3
+        weldLight = SCNNode()
+        weldLight.light = weldLightSource
+        weldLight.position = SCNVector3(0, 0.009, 0)
+        weldLight.isHidden = true
+        tipNode.addChildNode(weldLight)
     }
 
     // MARK: - Update

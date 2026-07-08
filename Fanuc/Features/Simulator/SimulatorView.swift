@@ -10,30 +10,18 @@ struct SimulatorView: View {
     var body: some View {
         Group {
             if horizontalSizeClass == .regular {
-                // iPad: side-by-side layout
-                HStack(spacing: 0) {
-                    ScrollView {
-                        pendantContent
-                            .padding()
-                    }
-                    .frame(maxWidth: 480)
+                // iPad: full-screen pendant scaled to fit
+                GeometryReader { geometry in
+                    let scale = iPadPendantScale(for: geometry.size)
 
-                    Divider()
-
-                    VStack(spacing: 0) {
-                        RobotPositionView(viewModel: viewModel)
-
-                        if viewModel.activeWeldPhase != .idle {
-                            Divider()
-                            LCDWeldStatusScreen(viewModel: viewModel)
-                                .padding()
-                                .background(.black)
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
-                                .padding()
-                        }
-
-                        Spacer()
-                    }
+                    pendantContent
+                        .frame(width: 400)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .scaleEffect(scale, anchor: .top)
+                        .frame(width: geometry.size.width,
+                               height: geometry.size.height,
+                               alignment: .top)
+                        .clipped()
                 }
             } else {
                 // iPhone: stacked, scrollable
@@ -144,10 +132,17 @@ struct SimulatorView: View {
         .onDisappear {
             showTrainingTip = false
             viewModel.stopJogging()
-            if viewModel.isProgramRunning {
-                viewModel.pauseProgram()
-            }
         }
+    }
+
+    private func iPadPendantScale(for size: CGSize) -> CGFloat {
+        let pendantWidth: CGFloat = 400
+        let pendantHeight: CGFloat = 840
+        let availableWidth = size.width - 32
+        let availableHeight = size.height - 16
+        let scaleX = availableWidth / pendantWidth
+        let scaleY = availableHeight / pendantHeight
+        return min(scaleX, scaleY)
     }
 
     @ViewBuilder

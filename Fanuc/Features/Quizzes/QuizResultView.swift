@@ -48,6 +48,8 @@ struct QuizResultView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Quiz result: \(viewModel.correctCount) out of \(quiz.questions.count) correct. \(Int(viewModel.score * 100)) percent. \(viewModel.passed ? "Passed" : "Not passed")")
 
                 // Score history
                 if pastAttempts.count > 1 {

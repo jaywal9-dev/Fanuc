@@ -9,24 +9,10 @@ struct ProgrammingGuideListView: View {
                 filterBar
             }
 
-            ForEach(viewModel.guidesGroupedByCategory, id: \.category) { group in
-                Section {
-                    ForEach(group.guides) { guide in
-                        NavigationLink(destination: ProgrammingGuideDetailView(guide: guide)) {
-                            guideRow(guide)
-                        }
-                    }
-                } header: {
-                    Label(group.category.displayName, systemImage: group.category.systemImage)
-                }
-            }
-
-            if viewModel.filteredGuides.isEmpty {
-                ContentUnavailableView.search(text: viewModel.searchText)
-            }
-
-            Section {
-                disclaimerView
+            if viewModel.isSearching {
+                searchResultsList
+            } else {
+                browseList
             }
         }
         .navigationTitle("Programming Guide")
@@ -75,6 +61,79 @@ struct ProgrammingGuideListView: View {
         }
     }
 
+    @ViewBuilder
+    private var browseList: some View {
+        ForEach(viewModel.guidesGroupedByCategory, id: \.category) { group in
+            Section {
+                ForEach(group.guides) { guide in
+                    NavigationLink(destination: ProgrammingGuideDetailView(guide: guide)) {
+                        guideRow(guide)
+                    }
+                }
+            } header: {
+                Label(group.category.displayName, systemImage: group.category.systemImage)
+            }
+        }
+
+        Section {
+            disclaimerView
+        }
+    }
+
+    @ViewBuilder
+    private var searchResultsList: some View {
+        let results = viewModel.searchResults
+        if results.isEmpty {
+            ContentUnavailableView.search(text: viewModel.searchText)
+        } else {
+            Section {
+                Text("\(results.count) result\(results.count == 1 ? "" : "s") found")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .listRowBackground(Color.clear)
+            }
+
+            ForEach(results) { result in
+                NavigationLink(destination: ProgrammingGuideDetailView(guide: result.guide, scrollToStepID: result.step.id)) {
+                    searchResultRow(result)
+                }
+            }
+        }
+    }
+
+    private func searchResultRow(_ result: GuideSearchResult) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: result.guide.category.systemImage)
+                    .font(.caption)
+                    .foregroundStyle(result.guide.level.color)
+                Text(result.guide.title)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            HStack(alignment: .top, spacing: 10) {
+                Text("\(result.step.stepNumber)")
+                    .font(.caption2.bold())
+                    .foregroundStyle(.white)
+                    .frame(width: 22, height: 22)
+                    .background(Circle().fill(.fanucYellow))
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(result.step.title)
+                        .font(.subheadline.weight(.semibold))
+                    Text(result.snippet)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+            }
+
+            LevelBadge(level: result.guide.level)
+        }
+        .padding(.vertical, 4)
+    }
+
     private func guideRow(_ guide: ProgrammingGuide) -> some View {
         HStack(spacing: 12) {
             Image(systemName: guide.category.systemImage)
@@ -98,6 +157,8 @@ struct ProgrammingGuideListView: View {
             }
         }
         .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(guide.title). \(guide.level.displayName) level. \(guide.steps.count) steps")
     }
 
     private var disclaimerView: some View {

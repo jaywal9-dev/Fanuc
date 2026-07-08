@@ -25,6 +25,8 @@ struct QuizView: View {
             }
             .padding(.horizontal)
             .padding(.top, 8)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Question \(viewModel.currentQuestionIndex + 1) of \(quiz.questions.count)")
 
             // Question content
             ScrollView {

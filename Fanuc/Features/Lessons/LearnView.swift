@@ -84,6 +84,9 @@ struct LessonListContent: View {
                                     }
                                 }
                                 .opacity(isAccessible ? 1.0 : 0.5)
+                                .accessibilityElement(children: .combine)
+                                .accessibilityLabel("\(lesson.title). \(lesson.estimatedMinutes) minutes. \(isCompleted ? "Completed" : "Not completed")")
+                                .accessibilityHint(isAccessible ? "Double tap to open lesson" : "Complete previous lessons to unlock")
                             }
                             .disabled(!isAccessible)
                         }

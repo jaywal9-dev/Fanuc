@@ -269,25 +269,80 @@ class SimulatorViewModel {
     }
 
     private var approximateWorldValues: [Double] {
-        let j1Rad = jointValues[0] * .pi / 180
-        let j2Rad = jointValues[1] * .pi / 180
-        let j3Rad = jointValues[2] * .pi / 180
-
-        let a1 = 330.0
-        let a2 = 330.0
-
-        let x = (a1 * cos(j2Rad) + a2 * cos(j2Rad + j3Rad)) * cos(j1Rad)
-        let y = (a1 * cos(j2Rad) + a2 * cos(j2Rad + j3Rad)) * sin(j1Rad)
-        let z = a1 * sin(j2Rad) + a2 * sin(j2Rad + j3Rad) + 330
-
+        let pos = forwardKinematics()
         return [
-            (x * 100).rounded() / 100,
-            (y * 100).rounded() / 100,
-            (z * 100).rounded() / 100,
+            (pos.x * 100).rounded() / 100,
+            (pos.y * 100).rounded() / 100,
+            (pos.z * 100).rounded() / 100,
             (jointValues[3] * 100).rounded() / 100,
             (jointValues[4] * 100).rounded() / 100,
             (jointValues[5] * 100).rounded() / 100
         ]
+    }
+
+    // MARK: - Kinematics (World Coordinate Jogging)
+
+    /// Arm link lengths and base height in millimeters, matching the ArcMate 100iC geometry.
+    private static let armLink1: Double = 330.0
+    private static let armLink2: Double = 330.0
+    private static let armBaseHeight: Double = 330.0
+
+    /// Compute the tool-tip position in World coordinates from current joint angles.
+    private func forwardKinematics() -> (x: Double, y: Double, z: Double) {
+        let j1 = jointValues[0] * .pi / 180
+        let j2 = jointValues[1] * .pi / 180
+        let j3 = jointValues[2] * .pi / 180
+        let reach = Self.armLink1 * cos(j2) + Self.armLink2 * cos(j2 + j3)
+        return (
+            reach * cos(j1),
+            reach * sin(j1),
+            Self.armLink1 * sin(j2) + Self.armLink2 * sin(j2 + j3) + Self.armBaseHeight
+        )
+    }
+
+    /// Solve inverse kinematics for a desired World position, returning joint angles
+    /// (J1, J2, J3) in degrees, or nil if the position is unreachable.
+    private func inverseKinematics(x: Double, y: Double, z: Double) -> (j1: Double, j2: Double, j3: Double)? {
+        let a1 = Self.armLink1
+        let a2 = Self.armLink2
+
+        let r = sqrt(x * x + y * y)
+        let zAdj = z - Self.armBaseHeight
+        let d2 = r * r + zAdj * zAdj
+        let dist = sqrt(d2)
+
+        // Workspace boundary check
+        let maxReach = a1 + a2
+        guard dist > 1.0, dist < maxReach * 0.998 else { return nil }
+
+        // J1: base rotation (keep current J1 when near the vertical axis to avoid flipping)
+        var j1: Double
+        if r < 1.0 {
+            j1 = jointValues[0]
+        } else {
+            j1 = atan2(y, x) * 180.0 / .pi
+            // Prevent discontinuity at ±180°
+            let diff = j1 - jointValues[0]
+            if diff > 180 { j1 -= 360 }
+            else if diff < -180 { j1 += 360 }
+        }
+
+        // J3: elbow angle via law of cosines
+        let cosJ3 = (d2 - a1 * a1 - a2 * a2) / (2 * a1 * a2)
+        let clampedCos = max(-1.0, min(1.0, cosJ3))
+        let sinPos = sqrt(1.0 - clampedCos * clampedCos)
+        let j3a = atan2(sinPos, clampedCos) * 180.0 / .pi
+        let j3b = atan2(-sinPos, clampedCos) * 180.0 / .pi
+        // Pick the elbow configuration closest to the current pose
+        let j3 = abs(j3a - jointValues[2]) <= abs(j3b - jointValues[2]) ? j3a : j3b
+
+        // J2: shoulder angle
+        let j3Rad = j3 * .pi / 180
+        let k1 = a1 + a2 * cos(j3Rad)
+        let k2 = a2 * sin(j3Rad)
+        let j2 = (atan2(zAdj, r) - atan2(k2, k1)) * 180.0 / .pi
+
+        return (j1, j2, j3)
     }
 
     // MARK: - Function Key Labels (context-sensitive)
@@ -295,11 +350,11 @@ class SimulatorViewModel {
     var functionKeyLabels: [String] {
         switch displayMode {
         case .programEditor:
-            return ["POINT", "TOUCHUP", "INSERT", "DELETE", "EDIT"]
+            return ["POINT", "TOUCHUP", "RUN", "DELETE", "BACK"]
         case .programRunning:
             return ["", "", "", "PAUSE", "STOP"]
         case .selectScreen:
-            return ["", "CREATE", "", "DELETE", ""]
+            return ["", "CREATE", "RUN", "DELETE", ""]
         case .weldScheduleEditor:
             return ["PREV", "NEXT", "", "", "DONE"]
         case .menuScreen:
@@ -357,6 +412,16 @@ class SimulatorViewModel {
         let baseIncrement = config.jogIncrement(forAxis: axis, speed: speedOverride, frame: coordinateFrame)
         let delta = (direction == .positive ? baseIncrement : -baseIncrement) * jogRampFactor
 
+        switch coordinateFrame {
+        case .joint, .tool:
+            applyJointJog(axis: axis, delta: delta)
+        case .world:
+            applyWorldJog(axis: axis, delta: delta)
+        }
+    }
+
+    /// Joint-space jog: directly modify a single joint angle with limit clamping.
+    private func applyJointJog(axis: Int, delta: Double) {
         let newValue = jointValues[axis] + delta
         let range = config.jointRanges[axis]
         let clamped = min(max(newValue, range.lowerBound), range.upperBound)
@@ -368,9 +433,60 @@ class SimulatorViewModel {
         jointValues[axis] = clamped
     }
 
+    /// World-space jog: move the tool tip in a straight line along the selected Cartesian axis.
+    private func applyWorldJog(axis: Int, delta: Double) {
+        // W, P, R (axes 3–5) directly jog the corresponding wrist joints
+        if axis >= 3 {
+            applyJointJog(axis: axis, delta: delta)
+            return
+        }
+
+        // Compute desired Cartesian position
+        let pos = forwardKinematics()
+        var tx = pos.x, ty = pos.y, tz = pos.z
+        switch axis {
+        case 0: tx += delta  // X
+        case 1: ty += delta  // Y
+        case 2: tz += delta  // Z
+        default: break
+        }
+
+        // Solve inverse kinematics
+        guard let ik = inverseKinematics(x: tx, y: ty, z: tz) else {
+            showWorkspaceLimitWarning()
+            return
+        }
+
+        // Verify all resulting joint angles are within limits
+        let newJoints = [ik.j1, ik.j2, ik.j3]
+        for i in 0..<3 {
+            let range = config.jointRanges[i]
+            if newJoints[i] < range.lowerBound || newJoints[i] > range.upperBound {
+                showJointLimitWarning(axis: i, limit: newJoints[i] < range.lowerBound ? range.lowerBound : range.upperBound)
+                return
+            }
+        }
+
+        // Apply the new joint angles
+        jointValues[0] = newJoints[0]
+        jointValues[1] = newJoints[1]
+        jointValues[2] = newJoints[2]
+    }
+
     private func showJointLimitWarning(axis: Int, limit: Double) {
         let label = config.jointLabels[axis]
         jointLimitWarning = "\(label) at limit (\(String(format: "%.1f", limit))°)"
+        limitWarningTimer?.invalidate()
+        limitWarningTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            Task { @MainActor in
+                self.jointLimitWarning = nil
+            }
+        }
+    }
+
+    private func showWorkspaceLimitWarning() {
+        jointLimitWarning = "Position limit reached"
         limitWarningTimer?.invalidate()
         limitWarningTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { [weak self] _ in
             guard let self else { return }
@@ -722,6 +838,20 @@ class SimulatorViewModel {
                 }
             }
             syncDirtyPrograms()
+
+            // Preload or update sample programs
+            let savedVersion = UserDefaults.standard.integer(forKey: "sampleProgramsVersion")
+            if savedVersion < FanucSamplePrograms.version {
+                for sample in FanucSamplePrograms.allSamplePrograms {
+                    if let existingIndex = savedPrograms.firstIndex(where: { $0.name == sample.name }) {
+                        let old = savedPrograms.remove(at: existingIndex)
+                        persistDeleteProgram(old.id)
+                    }
+                    savedPrograms.append(sample)
+                    persistNewProgram(sample)
+                }
+                UserDefaults.standard.set(FanucSamplePrograms.version, forKey: "sampleProgramsVersion")
+            }
         } catch {
             logger.error("Failed to fetch saved programs: \(error)")
         }
@@ -1031,7 +1161,12 @@ class SimulatorViewModel {
         motionProgress = 0
         isMotionActive = true
 
-        let duration = max(0.5, 3.0 * (1.0 - Double(speed) / 100.0))
+        var duration = max(0.5, 3.0 * (1.0 - Double(speed) / 100.0))
+
+        // Slow to ~25% speed when welding arc is active
+        if activeWeldPhase == .welding {
+            duration *= 4.0
+        }
         let steps = Int(duration / 0.05)
         let progressIncrement = 1.0 / Double(max(1, steps))
 
@@ -1187,12 +1322,14 @@ class SimulatorViewModel {
                     let instruction = program.instructions[programCursorLine]
                     touchUpPosition(for: instruction)
                 }
-            case 2: // F3 - INSERT
-                showInstructionPicker = true
+            case 2: // F3 - RUN
+                runProgram()
             case 3: // F4 - DELETE
                 deleteInstruction(at: programCursorLine)
-            case 4: // F5 - EDIT
-                showInstructionPicker = true
+            case 4: // F5 - BACK (return to select screen)
+                currentProgram = nil
+                displayMode = .selectScreen
+                selectCursorIndex = 0
             default: break
             }
         case .programRunning:
@@ -1204,6 +1341,12 @@ class SimulatorViewModel {
         case .selectScreen:
             switch index {
             case 1: showProgramNameInput = true  // F2 - CREATE
+            case 2: // F3 - RUN selected program
+                if !savedPrograms.isEmpty && selectCursorIndex < savedPrograms.count {
+                    currentProgram = savedPrograms[selectCursorIndex]
+                    programCursorLine = 0
+                    runProgram()
+                }
             case 3: deleteSelectedProgram()       // F4 - DELETE
             default: break
             }

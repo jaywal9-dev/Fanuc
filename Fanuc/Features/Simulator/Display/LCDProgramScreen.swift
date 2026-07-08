@@ -44,6 +44,9 @@ struct LCDProgramScreen: View {
                     } else if viewModel.isProgramPaused {
                         Text("PAUSED")
                             .foregroundStyle(.fanucYellow)
+                    } else {
+                        Text("F3:Run  F5:Back")
+                            .foregroundStyle(.white.opacity(0.3))
                     }
                     Text("L:\(viewModel.programCursorLine + 1)/\(program.instructions.count)")
                         .foregroundStyle(.lcdGreen.opacity(0.5))

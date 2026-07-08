@@ -26,6 +26,8 @@ struct ProgressRing: View {
                 .font(.caption.bold())
                 .foregroundStyle(.primary)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(Int(progress * 100)) percent complete")
     }
 }
 

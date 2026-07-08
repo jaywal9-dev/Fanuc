@@ -13,6 +13,7 @@ struct QuizQuestionView: View {
             Text(question.questionText)
                 .font(.title3.bold())
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel("Question: \(question.questionText)")
 
             // Answer buttons
             VStack(spacing: 10) {
@@ -56,6 +57,7 @@ struct QuizQuestionView: View {
                         )
                     }
                     .disabled(isAnswered)
+                    .accessibilityLabel("Answer \(["A", "B", "C", "D"][index]): \(answer)\(isAnswered && index == question.correctAnswerIndex ? ", correct answer" : "")\(isAnswered && index == selectedAnswer && index != question.correctAnswerIndex ? ", incorrect" : "")")
                 }
             }
 

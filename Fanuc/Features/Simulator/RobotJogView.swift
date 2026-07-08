@@ -9,31 +9,9 @@ struct RobotJogView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Robot arm fills top of screen, header overlaid on top
-            ZStack(alignment: .top) {
-                RobotArmCanvasView(viewModel: viewModel)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                // Header row overlaid on the 3D scene
-                HStack {
-                    Spacer()
-                    Text("Robot")
-                        .font(.headline)
-                        .foregroundStyle(.white)
-                    Spacer()
-                }
-                .overlay(alignment: .trailing) {
-                    Button {
-                        viewModel.resetToHome()
-                    } label: {
-                        Image(systemName: "house")
-                            .foregroundStyle(.fanucYellow)
-                    }
-                    .padding(.trailing, 16)
-                }
-                .padding(.bottom, 6)
-                .safeAreaPadding(.top)
-            }
+            // Robot arm fills top of screen
+            RobotArmCanvasView(viewModel: viewModel)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             // Status bar
             statusBar
@@ -66,12 +44,24 @@ struct RobotJogView: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
                 .background(Color.fanucYellow, in: Capsule())
+                .accessibilityLabel("Coordinate frame: \(viewModel.coordinateFrame.displayName)")
 
             Text("SPD: \(viewModel.speedOverride)%")
                 .font(.system(.caption, design: .monospaced))
                 .foregroundStyle(.secondary)
 
             Spacer()
+
+            Button {
+                viewModel.resetToHome()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "house")
+                    Text("HOME")
+                        .font(.system(.caption2, design: .monospaced).bold())
+                }
+                .foregroundStyle(.fanucYellow)
+            }
 
             if viewModel.isEStopPressed {
                 Text("E-STOP")
@@ -233,6 +223,8 @@ private struct CompactJogButton: View {
                     }
             )
             .sensoryFeedback(.impact(flexibility: .rigid, intensity: 0.5), trigger: isPressed)
+            .accessibilityLabel("Jog axis \(axis + 1) \(direction == .positive ? "positive" : "negative")")
+            .accessibilityHint("Press and hold to jog")
     }
 }
 

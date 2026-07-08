@@ -48,6 +48,7 @@ struct DashboardView: View {
                 .padding()
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: AppTheme.CornerRadius.md))
+                .accessibilityElement(children: .combine)
 
                 // Level cards
                 SectionHeader("Your Progress", systemImage: "chart.bar.fill")
@@ -171,6 +172,8 @@ struct QuickActionCard: View {
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: AppTheme.CornerRadius.md))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(title). \(description)")
     }
 }
 

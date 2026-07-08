@@ -63,6 +63,8 @@ struct ProgressCardView: View {
         }
         .padding()
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(level.displayName) level. \(lessonsCompleted) of \(totalLessons) lessons completed. Quiz: \(bestQuizScore.map { "\(Int($0 * 100)) percent" } ?? "not taken")")
     }
 }
 
