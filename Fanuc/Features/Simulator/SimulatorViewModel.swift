@@ -282,67 +282,125 @@ class SimulatorViewModel {
 
     // MARK: - Kinematics (World Coordinate Jogging)
 
-    /// Arm link lengths and base height in millimeters, matching the ArcMate 100iC geometry.
-    private static let armLink1: Double = 330.0
-    private static let armLink2: Double = 330.0
-    private static let armBaseHeight: Double = 330.0
+    /// Arm link lengths and base height in millimeters, matching the SceneKit geometry.
+    /// Link1 = J2-to-J3 (lower arm), Link2 = J3-to-J6 (upper arm + wrist).
+    private static let armLink1: Double = 420.0
+    private static let armLink2: Double = 450.0
+    private static let armBaseHeight: Double = 460.0
 
     /// Compute the tool-tip position in World coordinates from current joint angles.
+    /// The arm is built vertically in SceneKit; J2/J3 rotate around X.
+    /// World X = forward (J1=0 direction), Y = lateral, Z = up.
     private func forwardKinematics() -> (x: Double, y: Double, z: Double) {
         let j1 = jointValues[0] * .pi / 180
         let j2 = jointValues[1] * .pi / 180
         let j3 = jointValues[2] * .pi / 180
-        let reach = Self.armLink1 * cos(j2) + Self.armLink2 * cos(j2 + j3)
+
+        // Arm starts vertical. sin(J2) gives horizontal reach, cos(J2) gives height.
+        let reach = Self.armLink1 * sin(j2) + Self.armLink2 * sin(j2 + j3)
+        let height = Self.armLink1 * cos(j2) + Self.armLink2 * cos(j2 + j3)
+
         return (
             reach * cos(j1),
             reach * sin(j1),
-            Self.armLink1 * sin(j2) + Self.armLink2 * sin(j2 + j3) + Self.armBaseHeight
+            Self.armBaseHeight + height
         )
     }
 
     /// Solve inverse kinematics for a desired World position, returning joint angles
     /// (J1, J2, J3) in degrees, or nil if the position is unreachable.
+    /// Tries both elbow configurations and picks the best one within joint limits.
     private func inverseKinematics(x: Double, y: Double, z: Double) -> (j1: Double, j2: Double, j3: Double)? {
         let a1 = Self.armLink1
         let a2 = Self.armLink2
 
         let r = sqrt(x * x + y * y)
-        let zAdj = z - Self.armBaseHeight
-        let d2 = r * r + zAdj * zAdj
+        let vertical = z - Self.armBaseHeight
+        let d2 = r * r + vertical * vertical
         let dist = sqrt(d2)
 
         // Workspace boundary check
         let maxReach = a1 + a2
-        guard dist > 1.0, dist < maxReach * 0.998 else { return nil }
+        let minReach = abs(a1 - a2)
+        guard dist >= max(1.0, minReach + 1.0), dist <= maxReach - 1.0 else { return nil }
 
-        // J1: base rotation (keep current J1 when near the vertical axis to avoid flipping)
+        // J1 and signed reach — the arm can reach "behind" the J1 direction,
+        // producing a negative signed reach. We pick the J1 closest to current.
         var j1: Double
+        var signedReach: Double
+
         if r < 1.0 {
             j1 = jointValues[0]
+            signedReach = 0
         } else {
-            j1 = atan2(y, x) * 180.0 / .pi
+            let j1Candidate = atan2(y, x) * 180.0 / .pi
+            let j1Flipped = j1Candidate + (j1Candidate >= 0 ? -180.0 : 180.0)
+
+            let diffCandidate = abs(angleDifference(j1Candidate, jointValues[0]))
+            let diffFlipped = abs(angleDifference(j1Flipped, jointValues[0]))
+
+            if diffCandidate <= diffFlipped {
+                j1 = j1Candidate
+                signedReach = r
+            } else {
+                j1 = j1Flipped
+                signedReach = -r
+            }
+
             // Prevent discontinuity at ±180°
             let diff = j1 - jointValues[0]
             if diff > 180 { j1 -= 360 }
             else if diff < -180 { j1 += 360 }
         }
 
-        // J3: elbow angle via law of cosines
+        // Check J1 is within limits
+        let j1Range = config.jointRanges[0]
+        guard j1 >= j1Range.lowerBound, j1 <= j1Range.upperBound else { return nil }
+
+        // J3: elbow angle via law of cosines — two solutions (elbow-up / elbow-down)
         let cosJ3 = (d2 - a1 * a1 - a2 * a2) / (2 * a1 * a2)
         let clampedCos = max(-1.0, min(1.0, cosJ3))
         let sinPos = sqrt(1.0 - clampedCos * clampedCos)
-        let j3a = atan2(sinPos, clampedCos) * 180.0 / .pi
-        let j3b = atan2(-sinPos, clampedCos) * 180.0 / .pi
-        // Pick the elbow configuration closest to the current pose
-        let j3 = abs(j3a - jointValues[2]) <= abs(j3b - jointValues[2]) ? j3a : j3b
+        let j3Candidates = [
+            atan2(sinPos, clampedCos) * 180.0 / .pi,
+            atan2(-sinPos, clampedCos) * 180.0 / .pi
+        ]
 
-        // J2: shoulder angle
-        let j3Rad = j3 * .pi / 180
-        let k1 = a1 + a2 * cos(j3Rad)
-        let k2 = a2 * sin(j3Rad)
-        let j2 = (atan2(zAdj, r) - atan2(k2, k1)) * 180.0 / .pi
+        // Try both elbow configurations, pick the best one within joint limits
+        let j2Range = config.jointRanges[1]
+        let j3Range = config.jointRanges[2]
 
-        return (j1, j2, j3)
+        var bestSolution: (j1: Double, j2: Double, j3: Double)?
+        var bestScore = Double.infinity
+
+        for j3Candidate in j3Candidates {
+            guard j3Candidate >= j3Range.lowerBound, j3Candidate <= j3Range.upperBound else { continue }
+
+            let j3Rad = j3Candidate * .pi / 180
+            let k1 = a1 + a2 * cos(j3Rad)
+            let k2 = a2 * sin(j3Rad)
+            let j2Candidate = atan2(signedReach * k1 - vertical * k2,
+                                     signedReach * k2 + vertical * k1) * 180.0 / .pi
+
+            guard j2Candidate >= j2Range.lowerBound, j2Candidate <= j2Range.upperBound else { continue }
+
+            // Score by closeness to current pose (prefer minimal joint movement)
+            let score = abs(j3Candidate - jointValues[2]) + abs(j2Candidate - jointValues[1])
+            if score < bestScore {
+                bestScore = score
+                bestSolution = (j1, j2Candidate, j3Candidate)
+            }
+        }
+
+        return bestSolution
+    }
+
+    /// Compute the shortest angular difference between two angles in degrees.
+    private func angleDifference(_ a: Double, _ b: Double) -> Double {
+        var diff = a - b
+        while diff > 180 { diff -= 360 }
+        while diff < -180 { diff += 360 }
+        return diff
     }
 
     // MARK: - Function Key Labels (context-sensitive)
@@ -451,26 +509,16 @@ class SimulatorViewModel {
         default: break
         }
 
-        // Solve inverse kinematics
+        // Solve inverse kinematics (IK already checks joint limits internally)
         guard let ik = inverseKinematics(x: tx, y: ty, z: tz) else {
             showWorkspaceLimitWarning()
             return
         }
 
-        // Verify all resulting joint angles are within limits
-        let newJoints = [ik.j1, ik.j2, ik.j3]
-        for i in 0..<3 {
-            let range = config.jointRanges[i]
-            if newJoints[i] < range.lowerBound || newJoints[i] > range.upperBound {
-                showJointLimitWarning(axis: i, limit: newJoints[i] < range.lowerBound ? range.lowerBound : range.upperBound)
-                return
-            }
-        }
-
         // Apply the new joint angles
-        jointValues[0] = newJoints[0]
-        jointValues[1] = newJoints[1]
-        jointValues[2] = newJoints[2]
+        jointValues[0] = ik.j1
+        jointValues[1] = ik.j2
+        jointValues[2] = ik.j3
     }
 
     private func showJointLimitWarning(axis: Int, limit: Double) {
